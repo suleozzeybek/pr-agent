@@ -17,7 +17,11 @@ class FakeClient:
 
     def _create(self, **kwargs):
         self.calls.append({**kwargs, "messages": list(kwargs["messages"])})  # o anki kopya
-        return next(self.responses)
+        r = next(self.responses)
+        if not hasattr(r, "usage"):
+            r.usage = NS(input_tokens=100, output_tokens=50,
+                         cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        return r
 
 
 def demo_fix_responses():

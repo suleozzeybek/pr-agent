@@ -58,3 +58,20 @@ def handle_pull_request(event: dict, *, gh, work_dir: Path, client=None, log=pri
 
     gh.comment(token, base_repo, pr["number"], format_comment(result, sha, fork_diff))
     return f"{base_repo}#{pr['number']}: {result.status}"
+
+
+def handle_safely(event: dict, *, gh, work_dir: Path, client=None, log=print) -> str:
+    """handle_pull_request'i çalıştırır; hata olursa PR'a kısa bir hata yorumu yazar."""
+    repo, number = event["repository"]["full_name"], event["pull_request"]["number"]
+    try:
+        return handle_pull_request(event, gh=gh, work_dir=work_dir, client=client, log=log)
+    except Exception as e:
+        message = gitops.redact(f"{type(e).__name__}: {e}")[:1000]
+        log(f"{repo}#{number} failed: {message}")
+        try:
+            token = gh.installation_token(event["installation"]["id"])
+            gh.comment(token, repo, number,
+                       f"### 🤖 pr-agent: `error`\n\nI could not finish this run.\n\n```\n{message}\n```")
+        except Exception as e2:
+            log(f"{repo}#{number} could not post error comment: {gitops.redact(str(e2))}")
+        return f"{repo}#{number}: error"

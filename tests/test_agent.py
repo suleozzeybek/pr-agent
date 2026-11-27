@@ -57,3 +57,10 @@ def test_loop_fixes_demo_repo(repo):
 def test_loop_stops_on_refusal(repo):
     client = FakeClient([NS(stop_reason="refusal", content=[])])
     assert run_agent(repo, sandbox=None, client=client, log=lambda *_: None).status == "refusal"
+
+
+def test_loop_stops_on_token_budget(repo, monkeypatch):
+    monkeypatch.setattr("pr_agent.agent.MAX_TOTAL_TOKENS", 200)
+    client = FakeClient(demo_fix_responses())  # her tur 150 token sayar
+    result = run_agent(repo, sandbox=None, client=client, log=lambda *_: None)
+    assert result.status == "budget_exceeded" and result.iterations == 2

@@ -9,7 +9,7 @@ import pytest
 from fakes import FakeClient, demo_fix_responses
 
 from pr_agent import gitops
-from pr_agent.pipeline import handle_pull_request
+from pr_agent.pipeline import handle_pull_request, handle_safely
 from pr_agent.sandbox import IMAGE
 
 DEMO = Path(__file__).parent.parent / "examples" / "demo_repo"
@@ -106,3 +106,14 @@ def test_fork_pr_gets_diff_comment_without_push(home_tmp, origin):
     assert gitops.git(origin, "rev-parse", "feature") == before  # push yok
     [(_, _, body)] = gh.comments
     assert "from a fork" in body and "```diff" in body and "discount_percent) / 100" in body
+
+
+def test_failure_posts_error_comment_without_token(home_tmp):
+    gh = FakeGitHub(home_tmp / "missing.git")  # klon başarısız olur
+    gh.clone_url = lambda name, token=None: (
+        f"https://x-access-token:{token}@127.0.0.1:1/{name}.git" if token else "https://github.com/o/r.git")
+    out = handle_safely(event(), gh=gh, work_dir=home_tmp / "work", log=lambda *_: None)
+
+    assert out == "o/r#5: error"
+    [(_, _, body)] = gh.comments
+    assert "`error`" in body and "git clone" in body and "ghs_fake" not in body

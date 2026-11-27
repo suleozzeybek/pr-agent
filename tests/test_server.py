@@ -14,7 +14,7 @@ BOT = "pr-agent-demo[bot]"
 @pytest.fixture
 def setup():
     handled = []
-    app = create_app(secret=SECRET, bot_login=BOT, handler=handled.append)
+    app = create_app(secret=SECRET, bot_login=BOT, submit=lambda e: handled.append(e) or True)
     return TestClient(app), handled
 
 

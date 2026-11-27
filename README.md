@@ -7,7 +7,8 @@ PR dalındaki testleri çalıştırır, hatayı bulur, kaynak kodu düzeltir.
 - [x] Adım 2: Docker sandbox (ağ yok, salt-okunur kök, CPU/bellek/süre limiti)
 - [x] Adım 3: GitHub App + webhook (imza doğrulama, kurulum token'ı)
 - [x] Adım 4: Commit/push + PR yorumu (fork PR'larında sadece diff yorumu)
-- [ ] Adım 5: Kuyruk, limitler, fork kuralı
+- [x] Adım 5: Kuyruk (PR başına birleştirme), token bütçesi, hata yorumu
+- [ ] Adım 6: Gerçek GitHub App + Claude ile canlı demo
 
 ## Çalıştırma
 ```bash
@@ -32,6 +33,10 @@ Korkuluklar:
 - Botun kendi push'u yeni bir çalıştırma başlatmaz (döngü koruması).
 - Fork PR'larına push yapılmaz; önerilen değişiklik yorum olarak yazılır.
 - Token klonun `.git/config` dosyasında kalmaz ve hata mesajlarında gizlenir.
+- Tek worker: aynı anda tek ajan çalışır. Bir PR beklerken gelen yeni push'lar birleştirilir.
+- Ajan en çok 25 tur ve 1.5M token kullanır; geçmiş prompt caching ile önbelleğe alınır.
+- Hata olursa PR'a token'ı gizlenmiş kısa bir hata yorumu yazılır.
+- Sınır: kuyruk bellek içinde; sunucu yeniden başlarsa bekleyen işler kaybolur.
 
 ## Webhook sunucusu (gerçek GitHub App ile)
 1. GitHub → Settings → Developer settings → GitHub Apps → New.

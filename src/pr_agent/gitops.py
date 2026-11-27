@@ -14,7 +14,7 @@ BOT_EMAIL = "pr-agent[bot]@users.noreply.github.com"
 IGNORED = ["__pycache__/", ".pytest_cache/", ".ruff_cache/", "*.pyc"]
 
 
-def _redact(text: str) -> str:
+def redact(text: str) -> str:
     return re.sub(r"x-access-token:[^@]+@", "x-access-token:***@", text)
 
 
@@ -22,7 +22,7 @@ def git(repo: Path | None, *args: str) -> str:
     proc = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
     if proc.returncode != 0:
         # Hata mesajı loglara gider; token'ı gizle.
-        raise RuntimeError(_redact(f"git {' '.join(args)} failed: {proc.stderr.strip()}"))
+        raise RuntimeError(redact(f"git {' '.join(args)} failed: {proc.stderr.strip()}"))
     return proc.stdout
 
 
