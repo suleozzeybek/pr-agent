@@ -1,61 +1,61 @@
-# pr-agent: autonomous PR review and fix agent
+# pr-agent: otonom PR inceleme ve düzeltme ajanı
 
 ![tests](https://github.com/suleozzeybek/pr-agent/actions/workflows/test.yml/badge.svg)
 
-A GitHub App that runs when a pull request is opened or updated. It clones the PR branch into an isolated Docker container, lets a Claude agent run the tests, find the root cause and fix the source code, then pushes the fix to the PR and posts a summary comment.
+Bir pull request açılınca veya güncellenince çalışan bir GitHub App. PR dalını izole bir Docker container'ına klonlar. Bir Claude ajanı testleri çalıştırır, hatanın kök nedenini bulur ve kaynak kodu düzeltir. Sonra düzeltmeyi PR'a push eder ve bir özet yorumu yazar.
 
-The point of the project: **managing an agent's tool use (file edits, terminal commands, git) safely and autonomously.**
+Projenin amacı: **bir ajanın araç kullanımını (dosya düzenleme, terminal komutu, git) güvenli ve otonom olarak yönetmek.**
 
-## How it works
+## Nasıl çalışır
 
 ```
 GitHub ──webhook──▶ server.py ──▶ jobqueue.py ──▶ pipeline.py
-  ▲                 signature      one worker,      │
-  │                 check,         coalesce per PR  ├─ clone PR branch (gitops.py)
-  │                 filters                         ├─ start container (sandbox.py)
-  │                                                 ├─ agent loop (agent.py + tools.py)
-  └──────── push fix + PR comment ◀─────────────────┘
+  ▲                 imza           tek worker,      │
+  │                 kontrolü,      PR başına        ├─ PR dalını klonla (gitops.py)
+  │                 filtreler      birleştirme      ├─ container başlat (sandbox.py)
+  │                                                 ├─ ajan döngüsü (agent.py + tools.py)
+  └──────── düzeltmeyi push et + PR yorumu ◀────────┘
 ```
 
-1. `server.py` checks the `X-Hub-Signature-256` signature. It ignores events that are not new or updated PRs, and it ignores pushes by the bot itself. It answers `202` right away.
-2. `jobqueue.py` runs one job at a time. If a PR is still waiting in the queue when a new push arrives, only the latest push is processed.
-3. `pipeline.py` clones the branch, starts a sandbox and runs the agent. If the agent fixed the code, it pushes a commit. Then it comments on the PR.
-4. `agent.py` is a hand-written Claude `tool_use` loop. The agent has five tools: `list_files`, `read_file`, `edit_file`, `run_command` and `finish`.
+1. `server.py` `X-Hub-Signature-256` imzasını kontrol eder. Yeni veya güncellenmiş PR dışındaki olayları atlar. Botun kendi push'larını da atlar. Hemen `202` döner.
+2. `jobqueue.py` aynı anda tek iş çalıştırır. Bir PR kuyrukta beklerken yeni push gelirse sadece en son push işlenir.
+3. `pipeline.py` dalı klonlar, sandbox'ı başlatır ve ajanı çalıştırır. Ajan kodu düzelttiyse bir commit push eder. Sonra PR'a yorum yazar.
+4. `agent.py` elle yazılmış bir Claude `tool_use` döngüsüdür. Ajanın beş aracı var: `list_files`, `read_file`, `edit_file`, `run_command` ve `finish`.
 
-## Design decisions
+## Tasarım kararları
 
-| Decision | Why |
+| Karar | Neden |
 |---|---|
-| Hand-written agent loop instead of a framework | Full control over each tool call, its result and when to stop. Parallel tool results go back in one message. |
-| Commands run in Docker with no network, a read-only root file system, CPU/memory/process/time limits and all capabilities dropped | PR code is untrusted. The agent runs it. |
-| File reads and edits happen on the host, with path checks | Only code execution needs isolation. This keeps the tools simple. |
-| The agent cannot edit test files | Otherwise it could "pass" by weakening the tests. |
-| The token is not stored in `.git/config` and is redacted from errors | The repo is mounted into the sandbox, so the agent can read `.git/config`. The token is used only at push time. |
-| No push to fork PRs; the comment shows the suggested diff instead | The installation token cannot write to forks, and the fork branch is not ours to change. |
-| The bot ignores its own pushes | Otherwise every fix would trigger a new run (infinite loop). |
-| Limits: 25 iterations, 1.5M tokens, 120 s per command; prompt caching on | Cost and runtime stay bounded even when the agent gets stuck. |
-| Errors are posted as a PR comment | The PR author sees why a run failed, not only the server log. |
+| Hazır framework yerine elle yazılmış ajan döngüsü | Her araç çağrısı, sonucu ve durma koşulu üzerinde tam kontrol. Paralel araç sonuçları tek mesajda geri gider. |
+| Komutlar Docker'da çalışır: ağ yok, kök dosya sistemi salt-okunur, CPU/bellek/süreç/süre limiti var, tüm Linux yetkileri kapalı | PR kodu güvenilmez koddur ve ajan bu kodu çalıştırır. |
+| Dosya okuma ve düzenleme host'ta yol kontrolüyle yapılır | Sadece kod çalıştırmanın izole olması gerekir. Böylece araçlar basit kalır. |
+| Ajan test dosyalarını düzenleyemez | Yoksa testleri zayıflatarak "geçirebilir". |
+| Token `.git/config` dosyasında tutulmaz ve hata mesajlarında gizlenir | Repo sandbox'a bağlıdır, bu yüzden ajan `.git/config` dosyasını okuyabilir. Token sadece push anında kullanılır. |
+| Fork PR'larına push yapılmaz; yorum önerilen diff'i gösterir | Kurulum token'ı fork'lara yazamaz. Fork dalını değiştirmek de bize düşmez. |
+| Bot kendi push'larını atlar | Yoksa her düzeltme yeni bir çalıştırma başlatır (sonsuz döngü). |
+| Limitler: 25 tur, 1.5M token, komut başına 120 sn; prompt caching açık | Ajan takılsa bile maliyet ve süre sınırlı kalır. |
+| Hatalar PR'a yorum olarak yazılır | PR sahibi çalıştırmanın neden başarısız olduğunu görür. Hata sadece sunucu logunda kalmaz. |
 
-## Project layout
+## Proje yapısı
 
 ```
 src/pr_agent/
-  agent.py     Claude tool_use loop, limits, refusal handling
-  tools.py     agent tools, path checks, command allowlist
-  sandbox.py   Docker container per run
-  gitops.py    clone / diff / commit / push, token redaction
-  github.py    webhook signature, GitHub App token, PR comments
-  pipeline.py  end-to-end handling of one PR event
-  jobqueue.py  single-worker queue with per-PR coalescing
-  server.py    FastAPI webhook endpoint
-sandbox/Dockerfile       sandbox image (Python, pytest, ruff)
-examples/demo_repo/      small repo with two seeded bugs
-tests/                   27 tests, no API key needed
+  agent.py     Claude tool_use döngüsü, limitler, ret (refusal) yönetimi
+  tools.py     ajan araçları, yol kontrolü, komut izin listesi
+  sandbox.py   her çalıştırma için bir Docker container
+  gitops.py    klon / diff / commit / push, token gizleme
+  github.py    webhook imzası, GitHub App token'ı, PR yorumları
+  pipeline.py  bir PR olayının baştan sona işlenmesi
+  jobqueue.py  PR başına birleştiren tek worker'lı kuyruk
+  server.py    FastAPI webhook endpoint'i
+sandbox/Dockerfile       sandbox imajı (Python, pytest, ruff)
+examples/demo_repo/      bilerek 2 hata konmuş küçük repo
+tests/                   27 test, API anahtarı gerekmez
 ```
 
-## Running the tests
+## Testleri çalıştırma
 
-The tests need no API key and no GitHub account. They use a fake Claude client, a mocked GitHub API and a local bare git repo as "origin". The sandbox and end-to-end tests use real Docker.
+Testler API anahtarı veya GitHub hesabı gerektirmez. Sahte bir Claude istemcisi, taklit edilmiş bir GitHub API'si ve "origin" olarak yerel bir bare git repo kullanır. Sandbox ve uçtan uca testler gerçek Docker kullanır.
 
 ```bash
 uv sync
@@ -63,38 +63,38 @@ docker build -t pr-agent-sandbox sandbox
 uv run pytest
 ```
 
-On macOS with Colima, Docker only sees folders under `$HOME`. The tests take this into account.
+macOS'ta Colima kullanıyorsan Docker sadece `$HOME` altındaki klasörleri görür. Testler bunu dikkate alır.
 
-## Running against GitHub
+## GitHub ile çalıştırma
 
-1. Create a GitHub App: Settings → Developer settings → GitHub Apps → New.
-   - Permissions: Contents (read & write), Pull requests (read & write).
-   - Events: Pull request.
-   - Download a private key (`*.pem`; ignored by git).
-2. Set the environment variables:
+1. Bir GitHub App oluştur: Settings → Developer settings → GitHub Apps → New.
+   - İzinler: Contents (read & write), Pull requests (read & write).
+   - Olaylar: Pull request.
+   - Bir private key indir (`*.pem`; git bu dosyayı yok sayar).
+2. Ortam değişkenlerini ayarla:
    ```bash
    export GITHUB_APP_ID=...
    export GITHUB_PRIVATE_KEY_PATH=~/keys/pr-agent.pem
    export GITHUB_WEBHOOK_SECRET=...
-   export GITHUB_BOT_LOGIN='your-app-name[bot]'
+   export GITHUB_BOT_LOGIN='uygulama-adin[bot]'
    export ANTHROPIC_API_KEY=...
    ```
-3. Start the server and forward webhooks to it:
+3. Sunucuyu başlat ve webhook'ları ona yönlendir:
    ```bash
    uv run uvicorn pr_agent.server:app_from_env --factory --port 8000
-   npx smee-client --url https://smee.io/<channel> --target http://localhost:8000/webhook
+   npx smee-client --url https://smee.io/<kanal> --target http://localhost:8000/webhook
    ```
 
-To run only the agent on a local folder:
+Ajanı sadece yerel bir klasörde çalıştırmak için:
 
 ```bash
 cp -r examples/demo_repo ~/.cache/pr-agent-demo
 uv run python -m pr_agent ~/.cache/pr-agent-demo
 ```
 
-## Limitations and next steps
+## Sınırlar ve sonraki adımlar
 
-- Not yet run against a live GitHub App and the real Claude API; all tests use fakes.
-- The queue lives in memory. Jobs waiting in the queue are lost if the server restarts (next step: Redis/RQ).
-- The sandbox image supports Python projects only.
-- The agent fixes failing tests. It does not yet post line-by-line review comments.
+- Henüz gerçek bir GitHub App ve gerçek Claude API ile çalıştırılmadı. Tüm testler sahte istemciler kullanır.
+- Kuyruk bellekte tutulur. Sunucu yeniden başlarsa bekleyen işler kaybolur (sonraki adım: Redis/RQ).
+- Sandbox imajı sadece Python projelerini destekler.
+- Ajan düşen testleri düzeltir. Henüz satır bazlı inceleme yorumu yazmaz.
