@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -27,6 +28,7 @@ def sandbox():
             yield sb
 
 
+@pytest.mark.skipif(sys.platform == "linux", reason="Linux Docker has no VM; all folders are shared")
 def test_unshared_folder_detected(tmp_path):
     shutil.copytree(DEMO, tmp_path / "repo")
     with pytest.raises(RuntimeError, match="not visible inside Docker"):
